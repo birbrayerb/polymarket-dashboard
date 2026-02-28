@@ -19,20 +19,24 @@ function formatUSD(val) {
 }
 
 function SportBadge({ slug }) {
-  const sport = slug?.includes('-nba-') ? 'NBA'
-    : slug?.includes('-cbb-') ? 'CBB'
-    : slug?.includes('-nhl-') ? 'NHL'
-    : slug?.includes('-mls-') ? 'MLS'
-    : slug?.includes('-nfl-') ? 'NFL'
-    : slug?.includes('-ufc-') ? 'UFC'
-    : slug?.includes('-mlb-') ? 'MLB'
-    : 'OTHER'
+  const sport = getSport(slug)
   const colors = {
     NBA: 'bg-orange-600', CBB: 'bg-blue-600', NHL: 'bg-cyan-700',
     MLS: 'bg-green-700', NFL: 'bg-red-700', UFC: 'bg-red-900',
     MLB: 'bg-blue-800', OTHER: 'bg-gray-600',
   }
   return <span className={`${colors[sport]} text-[10px] font-bold px-1.5 py-0.5 rounded`}>{sport}</span>
+}
+
+function getSport(slug) {
+  if (slug?.includes('-nba-')) return 'NBA'
+  if (slug?.includes('-cbb-')) return 'CBB'
+  if (slug?.includes('-nhl-')) return 'NHL'
+  if (slug?.includes('-mls-')) return 'MLS'
+  if (slug?.includes('-nfl-')) return 'NFL'
+  if (slug?.includes('-ufc-')) return 'UFC'
+  if (slug?.includes('-mlb-')) return 'MLB'
+  return 'OTHER'
 }
 
 function LiveDot() {
@@ -58,55 +62,221 @@ function PriceCell({ value, prevValue }) {
   return <span className={`font-mono ${flash}`}>{formatPrice(value)}</span>
 }
 
-function MarketRow({ market, bbo, prevBbo }) {
-  const sides = market.marketSides || []
-  const longSide = sides.find(s => s.long) || sides[0]
-  const shortSide = sides.find(s => !s.long) || sides[1]
-  const longTeam = longSide?.team
-  const shortTeam = shortSide?.team
+// ── Order Book Depth Chart ──────────────────────────────────────────
+function OrderBook({ book, loading: bookLoading }) {
+  if (bookLoading) {
+    return (
+      <div className="flex items-center justify-center py-6 text-[var(--text-secondary)] text-sm">
+        <div className="animate-spin w-4 h-4 border-2 border-cyan-500 border-t-transparent rounded-full mr-2" />
+        Loading order book...
+      </div>
+    )
+  }
+  if (!book) return null
+
+  const bids = (book.bids || []).map(b => ({
+    price: parseFloat(b.px?.value || 0),
+    qty: parseFloat(b.qty || 0),
+  })).sort((a, b) => b.price - a.price)
+
+  const offers = (book.offers || []).map(o => ({
+    price: parseFloat(o.px?.value || 0),
+    qty: parseFloat(o.qty || 0),
+  })).sort((a, b) => a.price - b.price)
+
+  const maxQty = Math.max(
+    ...bids.map(b => b.qty),
+    ...offers.map(o => o.qty),
+    1
+  )
+
+  // Cumulative depth
+  let bidCum = 0, offerCum = 0
+  const bidsWithCum = bids.map(b => { bidCum += b.qty; return { ...b, cumQty: bidCum } })
+  const offersWithCum = offers.map(o => { offerCum += o.qty; return { ...o, cumQty: offerCum } })
+  const maxCum = Math.max(bidCum, offerCum, 1)
+
+  const spread = offers.length && bids.length
+    ? ((offers[0].price - bids[0].price) * 100).toFixed(1)
+    : '—'
 
   return (
-    <tr className="border-b border-[var(--border)] hover:bg-[var(--bg-card)] transition-colors">
-      <td className="px-3 py-2.5">
-        <div className="flex items-center gap-2">
-          <SportBadge slug={market.slug} />
-          {market._live && <LiveDot />}
-          <span className="text-sm font-medium truncate max-w-[300px]">{market.question}</span>
-        </div>
-        {market._score && (
-          <div className="text-xs text-[var(--text-secondary)] mt-0.5 ml-14">
-            {market._score} {market._period && `• ${market._period}`}
-          </div>
-        )}
-      </td>
-      <td className="px-3 py-2.5 text-center">
-        <div className="flex items-center justify-center gap-1.5">
-          {longTeam?.logo && <img src={longTeam.logo} className="w-5 h-5 rounded-full" alt="" />}
-          <span className="text-sm">{longSide?.description || 'YES'}</span>
-        </div>
-      </td>
-      <td className="px-3 py-2.5 text-center font-mono text-green-400">
-        <PriceCell value={bbo?.bestBid} prevValue={prevBbo?.bestBid} />
-      </td>
-      <td className="px-3 py-2.5 text-center font-mono text-red-400">
-        <PriceCell value={bbo?.bestAsk} prevValue={prevBbo?.bestAsk} />
-      </td>
-      <td className="px-3 py-2.5 text-center font-mono text-cyan-400">
-        <PriceCell value={bbo?.currentPx} prevValue={prevBbo?.currentPx} />
-      </td>
-      <td className="px-3 py-2.5 text-center text-xs text-[var(--text-secondary)]">
-        {formatUSD(market.volumeNum || bbo?.sharesTraded)}
-      </td>
-      <td className="px-3 py-2.5 text-center">
-        <span className={`text-xs px-2 py-0.5 rounded-full ${
-          market.closed ? 'bg-gray-700 text-gray-400'
-          : market._live ? 'bg-green-900/50 text-green-400'
-          : 'bg-blue-900/50 text-blue-400'
-        }`}>
-          {market.closed ? 'Closed' : market._live ? 'LIVE' : 'Open'}
+    <div className="px-4 pb-4">
+      {/* Spread indicator */}
+      <div className="flex items-center justify-center gap-4 mb-3">
+        <span className="text-xs text-[var(--text-secondary)]">
+          Spread: <span className="text-yellow-400 font-mono">{spread}¢</span>
         </span>
-      </td>
-    </tr>
+        <span className="text-xs text-[var(--text-secondary)]">
+          Bid Depth: <span className="text-green-400 font-mono">{bids.length}</span>
+        </span>
+        <span className="text-xs text-[var(--text-secondary)]">
+          Ask Depth: <span className="text-red-400 font-mono">{offers.length}</span>
+        </span>
+      </div>
+
+      <div className="grid grid-cols-2 gap-3">
+        {/* Bids (left) */}
+        <div>
+          <div className="text-xs font-bold text-green-400 mb-1.5 uppercase tracking-wider">Bids</div>
+          <div className="space-y-0.5">
+            <div className="flex text-[10px] text-[var(--text-secondary)] uppercase tracking-wider mb-1 px-1">
+              <span className="w-16">Price</span>
+              <span className="flex-1 text-right">Size</span>
+              <span className="w-20 text-right">Total</span>
+            </div>
+            {bidsWithCum.map((b, i) => (
+              <div key={i} className="relative flex items-center text-xs font-mono px-1 py-0.5 rounded">
+                <div
+                  className="absolute inset-0 bg-green-500/10 rounded"
+                  style={{ width: `${(b.cumQty / maxCum) * 100}%` }}
+                />
+                <span className="relative w-16 text-green-400">{(b.price * 100).toFixed(1)}¢</span>
+                <span className="relative flex-1 text-right text-[var(--text-primary)]">
+                  {b.qty.toLocaleString(undefined, { maximumFractionDigits: 0 })}
+                </span>
+                <span className="relative w-20 text-right text-[var(--text-secondary)]">
+                  {b.cumQty.toLocaleString(undefined, { maximumFractionDigits: 0 })}
+                </span>
+              </div>
+            ))}
+            {bids.length === 0 && (
+              <div className="text-xs text-[var(--text-secondary)] py-2 text-center">No bids</div>
+            )}
+          </div>
+        </div>
+
+        {/* Offers (right) */}
+        <div>
+          <div className="text-xs font-bold text-red-400 mb-1.5 uppercase tracking-wider">Asks</div>
+          <div className="space-y-0.5">
+            <div className="flex text-[10px] text-[var(--text-secondary)] uppercase tracking-wider mb-1 px-1">
+              <span className="w-16">Price</span>
+              <span className="flex-1 text-right">Size</span>
+              <span className="w-20 text-right">Total</span>
+            </div>
+            {offersWithCum.map((o, i) => (
+              <div key={i} className="relative flex items-center text-xs font-mono px-1 py-0.5 rounded">
+                <div
+                  className="absolute inset-0 bg-red-500/10 rounded"
+                  style={{ width: `${(o.cumQty / maxCum) * 100}%`, right: 0, left: 'auto' }}
+                />
+                <span className="relative w-16 text-red-400">{(o.price * 100).toFixed(1)}¢</span>
+                <span className="relative flex-1 text-right text-[var(--text-primary)]">
+                  {o.qty.toLocaleString(undefined, { maximumFractionDigits: 0 })}
+                </span>
+                <span className="relative w-20 text-right text-[var(--text-secondary)]">
+                  {o.cumQty.toLocaleString(undefined, { maximumFractionDigits: 0 })}
+                </span>
+              </div>
+            ))}
+            {offers.length === 0 && (
+              <div className="text-xs text-[var(--text-secondary)] py-2 text-center">No asks</div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Stats row */}
+      {book.stats && (
+        <div className="flex gap-4 mt-3 pt-2 border-t border-[var(--border)] text-xs text-[var(--text-secondary)]">
+          <span>Open Interest: <span className="text-[var(--text-primary)] font-mono">{parseFloat(book.stats.openInterest || 0).toLocaleString()}</span></span>
+          {book.stats.closePx && <span>Close: <span className="font-mono">{formatPrice(book.stats.closePx)}</span></span>}
+          <span>State: <span className={`font-mono ${book.state === 'MARKET_STATE_OPEN' ? 'text-green-400' : 'text-yellow-400'}`}>
+            {(book.state || '').replace('MARKET_STATE_', '')}
+          </span></span>
+        </div>
+      )}
+    </div>
+  )
+}
+
+// ── Market Row (clickable → expands to show order book) ─────────────
+function MarketRow({ market, bbo, prevBbo }) {
+  const [expanded, setExpanded] = useState(false)
+  const [book, setBook] = useState(null)
+  const [bookLoading, setBookLoading] = useState(false)
+  const bookRef = useRef(null)
+
+  const sides = market.marketSides || []
+  const longSide = sides.find(s => s.long) || sides[0]
+  const longTeam = longSide?.team
+
+  // Fetch order book when expanded
+  useEffect(() => {
+    if (!expanded || !market.slug) return
+    let cancelled = false
+    const fetchBook = async () => {
+      setBookLoading(true)
+      try {
+        const r = await fetch(`${GATEWAY}/v1/markets/${market.slug}/book`)
+        const d = await r.json()
+        if (!cancelled) setBook(d.marketData || d)
+      } catch {} finally {
+        if (!cancelled) setBookLoading(false)
+      }
+    }
+    fetchBook()
+    // Auto-refresh book while expanded
+    const iv = setInterval(fetchBook, REFRESH_MS)
+    return () => { cancelled = true; clearInterval(iv) }
+  }, [expanded, market.slug])
+
+  return (
+    <>
+      <tr
+        className="border-b border-[var(--border)] hover:bg-[var(--bg-card)] transition-colors cursor-pointer select-none"
+        onClick={() => setExpanded(e => !e)}
+      >
+        <td className="px-3 py-2.5">
+          <div className="flex items-center gap-2">
+            <span className={`text-[10px] transition-transform ${expanded ? 'rotate-90' : ''}`}>▶</span>
+            <SportBadge slug={market.slug} />
+            {market._live && <LiveDot />}
+            <span className="text-sm font-medium truncate max-w-[300px]">{market.question}</span>
+          </div>
+          {market._score && (
+            <div className="text-xs text-[var(--text-secondary)] mt-0.5 ml-16">
+              {market._score} {market._period && `• ${market._period}`}
+            </div>
+          )}
+        </td>
+        <td className="px-3 py-2.5 text-center">
+          <div className="flex items-center justify-center gap-1.5">
+            {longTeam?.logo && <img src={longTeam.logo} className="w-5 h-5 rounded-full" alt="" />}
+            <span className="text-sm">{longSide?.description || 'YES'}</span>
+          </div>
+        </td>
+        <td className="px-3 py-2.5 text-center font-mono text-green-400">
+          <PriceCell value={bbo?.bestBid} prevValue={prevBbo?.bestBid} />
+        </td>
+        <td className="px-3 py-2.5 text-center font-mono text-red-400">
+          <PriceCell value={bbo?.bestAsk} prevValue={prevBbo?.bestAsk} />
+        </td>
+        <td className="px-3 py-2.5 text-center font-mono text-cyan-400">
+          <PriceCell value={bbo?.currentPx} prevValue={prevBbo?.currentPx} />
+        </td>
+        <td className="px-3 py-2.5 text-center text-xs text-[var(--text-secondary)]">
+          {formatUSD(market.volumeNum || bbo?.sharesTraded)}
+        </td>
+        <td className="px-3 py-2.5 text-center">
+          <span className={`text-xs px-2 py-0.5 rounded-full ${
+            market.closed ? 'bg-gray-700 text-gray-400'
+            : market._live ? 'bg-green-900/50 text-green-400'
+            : 'bg-blue-900/50 text-blue-400'
+          }`}>
+            {market.closed ? 'Closed' : market._live ? 'LIVE' : 'Open'}
+          </span>
+        </td>
+      </tr>
+      {expanded && (
+        <tr className="bg-[var(--bg-primary)]">
+          <td colSpan={7}>
+            <OrderBook book={book} loading={bookLoading} />
+          </td>
+        </tr>
+      )}
+    </>
   )
 }
 
@@ -221,7 +391,6 @@ function FilterBar({ filter, setFilter, sportFilter, setSportFilter, sports }) {
 }
 
 export default function App() {
-  const [events, setEvents] = useState([])
   const [markets, setMarkets] = useState([])
   const [bbos, setBbos] = useState({})
   const [prevBbos, setPrevBbos] = useState({})
@@ -233,17 +402,7 @@ export default function App() {
   const [lastUpdate, setLastUpdate] = useState(null)
   const [error, setError] = useState(null)
   const refreshRef = useRef(null)
-
-  const getSport = (slug) => {
-    if (slug?.includes('-nba-')) return 'NBA'
-    if (slug?.includes('-cbb-')) return 'CBB'
-    if (slug?.includes('-nhl-')) return 'NHL'
-    if (slug?.includes('-mls-')) return 'MLS'
-    if (slug?.includes('-nfl-')) return 'NFL'
-    if (slug?.includes('-ufc-')) return 'UFC'
-    if (slug?.includes('-mlb-')) return 'MLB'
-    return 'OTHER'
-  }
+  const bbosRef = useRef({})
 
   const fetchData = useCallback(async () => {
     try {
@@ -251,7 +410,6 @@ export default function App() {
       const evRes = await fetch(`${GATEWAY}/v1/events?active=true&closed=false&limit=100`)
       const evData = await evRes.json()
       const evts = evData.events || []
-      setEvents(evts)
 
       // Extract all markets from events, annotate with live state
       const allMarkets = []
@@ -265,25 +423,22 @@ export default function App() {
         }
       }
 
-      // Also fetch top markets by volume that might not be in events
+      // Also fetch standalone markets
       const mkRes = await fetch(`${GATEWAY}/v1/markets?active=true&closed=false&limit=50`)
       const mkData = await mkRes.json()
       const existingSlugs = new Set(allMarkets.map(m => m.slug))
       for (const m of (mkData.markets || [])) {
-        if (!existingSlugs.has(m.slug)) {
-          allMarkets.push(m)
-        }
+        if (!existingSlugs.has(m.slug)) allMarkets.push(m)
       }
 
       setMarkets(allMarkets)
 
-      // Fetch BBOs for all markets (batch in parallel)
+      // Fetch BBOs in parallel batches of 10
       const bboResults = {}
       const slugs = allMarkets.map(m => m.slug).filter(Boolean)
       const chunks = []
-      for (let i = 0; i < slugs.length; i += 10) {
-        chunks.push(slugs.slice(i, i + 10))
-      }
+      for (let i = 0; i < slugs.length; i += 10) chunks.push(slugs.slice(i, i + 10))
+
       for (const chunk of chunks) {
         const results = await Promise.allSettled(
           chunk.map(slug =>
@@ -293,26 +448,21 @@ export default function App() {
           )
         )
         for (const r of results) {
-          if (r.status === 'fulfilled') {
-            bboResults[r.value.slug] = r.value.data
-          }
+          if (r.status === 'fulfilled') bboResults[r.value.slug] = r.value.data
         }
       }
 
-      setPrevBbos(prev => ({ ...prev, ...bbos }))
+      setPrevBbos({ ...bbosRef.current })
       setBbos(bboResults)
+      bbosRef.current = bboResults
       setLastUpdate(new Date())
       setError(null)
 
-      // Fetch account data (via proxy)
+      // Account data (via proxy — only works on Vercel with env vars set)
       try {
         const accRes = await fetch('/api/account')
-        if (accRes.ok) {
-          const accData = await accRes.json()
-          setAccount(accData)
-        }
+        if (accRes.ok) setAccount(await accRes.json())
       } catch {}
-
       try {
         const posRes = await fetch('/api/positions')
         if (posRes.ok) {
@@ -334,17 +484,14 @@ export default function App() {
     return () => clearInterval(refreshRef.current)
   }, [fetchData])
 
-  // Derive sports list
   const sports = [...new Set(markets.map(m => getSport(m.slug)))].sort()
 
-  // Filter markets
   const filtered = markets.filter(m => {
     if (filter === 'live' && !m._live) return false
     if (filter === 'open' && m.closed) return false
     if (sportFilter && getSport(m.slug) !== sportFilter) return false
     return true
   }).sort((a, b) => {
-    // Live first, then by volume
     if (a._live && !b._live) return -1
     if (!a._live && b._live) return 1
     return 0
@@ -354,7 +501,6 @@ export default function App() {
 
   return (
     <div className="min-h-screen p-4 md:p-6 max-w-[1400px] mx-auto">
-      {/* Header */}
       <div className="flex items-center justify-between mb-6">
         <div>
           <h1 className="text-2xl font-bold flex items-center gap-3">
@@ -369,28 +515,17 @@ export default function App() {
         <button
           onClick={fetchData}
           className="bg-[var(--bg-card)] border border-[var(--border)] px-4 py-2 rounded-lg text-sm hover:bg-[var(--bg-secondary)] transition"
-        >
-          ↻ Refresh
-        </button>
+        >↻ Refresh</button>
       </div>
 
       {error && (
-        <div className="bg-red-900/30 border border-red-700 rounded-lg p-3 mb-4 text-sm text-red-400">
-          {error}
-        </div>
+        <div className="bg-red-900/30 border border-red-700 rounded-lg p-3 mb-4 text-sm text-red-400">{error}</div>
       )}
 
-      {/* Account Panel */}
       <AccountPanel account={account} positions={positions} />
 
-      {/* Filters */}
-      <FilterBar
-        filter={filter} setFilter={setFilter}
-        sportFilter={sportFilter} setSportFilter={setSportFilter}
-        sports={sports}
-      />
+      <FilterBar filter={filter} setFilter={setFilter} sportFilter={sportFilter} setSportFilter={setSportFilter} sports={sports} />
 
-      {/* Markets Table */}
       <div className="bg-[var(--bg-secondary)] border border-[var(--border)] rounded-xl overflow-hidden">
         {loading ? (
           <div className="flex items-center justify-center p-12 text-[var(--text-secondary)]">
@@ -413,19 +548,10 @@ export default function App() {
               </thead>
               <tbody>
                 {filtered.map(m => (
-                  <MarketRow
-                    key={m.slug}
-                    market={m}
-                    bbo={bbos[m.slug] || {}}
-                    prevBbo={prevBbos[m.slug] || {}}
-                  />
+                  <MarketRow key={m.slug} market={m} bbo={bbos[m.slug] || {}} prevBbo={prevBbos[m.slug] || {}} />
                 ))}
                 {filtered.length === 0 && (
-                  <tr>
-                    <td colSpan={7} className="text-center py-8 text-[var(--text-secondary)]">
-                      No markets match the current filter
-                    </td>
-                  </tr>
+                  <tr><td colSpan={7} className="text-center py-8 text-[var(--text-secondary)]">No markets match filter</td></tr>
                 )}
               </tbody>
             </table>
@@ -434,7 +560,7 @@ export default function App() {
       </div>
 
       <div className="text-center text-xs text-[var(--text-secondary)] mt-4">
-        Auto-refreshes every {REFRESH_MS / 1000}s • Data from gateway.polymarket.us
+        Click any row for full order book depth • Auto-refreshes every {REFRESH_MS / 1000}s
       </div>
     </div>
   )
