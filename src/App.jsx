@@ -289,7 +289,7 @@ export default function App() {
           chunk.map(slug =>
             fetch(`${GATEWAY}/v1/markets/${slug}/bbo`)
               .then(r => r.json())
-              .then(d => ({ slug, data: d.marketDataLite || d }))
+              .then(d => ({ slug, data: d.marketData || d.marketDataLite || d }))
           )
         )
         for (const r of results) {
