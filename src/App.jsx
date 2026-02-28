@@ -248,7 +248,7 @@ export default function App() {
   const fetchData = useCallback(async () => {
     try {
       // Fetch active events (includes live game state)
-      const evRes = await fetch(`${GATEWAY}/v1/events?active=true&closed=false&limit=100&orderBy=startTime&orderDirection=desc`)
+      const evRes = await fetch(`${GATEWAY}/v1/events?active=true&closed=false&limit=100`)
       const evData = await evRes.json()
       const evts = evData.events || []
       setEvents(evts)
